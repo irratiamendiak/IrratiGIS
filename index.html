@@ -7208,5 +7208,34 @@ if(window.visualViewport){
   },ms));
 })();
 </script>
+<script>
+/* 🖐️ mugitu, ➕ gehitu eta ✖️ ezabatu botoiak ↩️ eta 🗑️ artean jarri.
+   Botoi horiek gis-tools.js-k gehitzen ditu, beraz ikonoaren arabera bilatzen dira. */
+(function(){
+  const ICONS=["\u{1F590}","\u2795","\u2716"];   // 🖐 · ➕ · ✖
+  function reorder(){
+    const bar=document.querySelector(".icon-tools");
+    const clear=document.getElementById("clearTrack");
+    if(!bar||!clear) return false;
+    const btns=[...bar.querySelectorAll("button")];
+    const found=ICONS.map(ic=>btns.find(b=>b!==clear&&(b.textContent||"").includes(ic)));
+    if(found.some(b=>!b)) return false;
+    /* Solo mover si el orden no es ya el correcto (evita bucles con el observer). */
+    const ordered=found.every((b,i)=>b.nextElementSibling===(found[i+1]||clear));
+    if(!ordered) found.forEach(b=>bar.insertBefore(b,clear));
+    return true;
+  }
+  [300,800,1500,2500,4000,6000].forEach(ms=>setTimeout(reorder,ms));
+  window.addEventListener("load",()=>setTimeout(reorder,200));
+  const bar=document.querySelector(".icon-tools");
+  if(bar&&window.MutationObserver){
+    let busy=false;
+    new MutationObserver(()=>{
+      if(busy) return; busy=true;
+      setTimeout(()=>{ reorder(); busy=false; },50);
+    }).observe(bar,{childList:true});
+  }
+})();
+</script>
 </body>
 </html>
