@@ -5501,7 +5501,8 @@ function closeEskuzkoaTrackAsSurface(){
   if(manualTrackClosed){
     const coords=manualTrackPoints.map(p=>[p.lng,p.lat]);
     coords.push(coords[0].slice());
-    const areaHa=turf.area(turf.polygon([coords]))/10000;
+    const areaM2c=turf.area(turf.polygon([coords]));
+    const areaHa=areaM2c/10000;
     const perimeterM=turf.length(turf.lineString(coords),{units:"kilometers"})*1000;
     currentRings=[coords];
     if(window.recalcFromRings){ window.recalcFromRings(currentRings); }
@@ -5509,7 +5510,7 @@ function closeEskuzkoaTrackAsSurface(){
       const b=manualTrackLayer.getBounds();
       if(b.isValid())map.fitBounds(b.pad(.12));
     }catch(_){}
-    $("message").textContent="Track itxia: "+fmt(areaHa,4)+" ha · "+fmt(perimeterM,2)+" m.";
+    $("message").textContent="Track itxia: "+fmt(areaHa,4)+" ha · "+fmt(areaM2c,2)+" m² · perimetroa "+fmt(perimeterM,2)+" m.";
   }else{
     currentRings=null;
     if(window.recalcFromRings){ window.recalcFromRings([]); }
@@ -5832,7 +5833,7 @@ $("exportShp").addEventListener("click",async()=>{
 
     $("message").textContent=
       "SHP Polygon esportatua · WGS84 / EPSG:4326 · "+
-      fmt(areaM2/10000,4)+" ha · "+fmt(perimeterM,2)+" m.";
+      fmt(areaM2/10000,4)+" ha · "+fmt(areaM2,2)+" m² · perimetroa "+fmt(perimeterM,2)+" m.";
   }catch(err){
     console.error("SHP export:",err);
     $("message").textContent="SHP esportazio errorea: "+err.message;
@@ -6189,6 +6190,7 @@ function prepareAltPrintReport(geom,stats,loc){
     <h2>DATUAK</h2>
     <div class="pr-row"><b>Perimetroa</b>${fmt(stats.perimeterKm*1000,2)} m</div>
     <div class="pr-row"><b>Azalera</b>${fmt(stats.area/10000,4)} ha</div>
+    <div class="pr-row"><b>Azalera</b>${fmt(stats.area,2)} m²</div>
     <div class="pr-row"><b>Sua / Fuego</b>${(()=>{
       const fw=fireWaypointForPdf();
       return fw ? `🔥 ${escapeHtml(fw.name||"Waypoint")}` : "—";
@@ -6498,21 +6500,23 @@ async function generateMapPdf(){
     pdf.roundedRect(x-3,28,sideW+3,160,2,2,"FD");
 
     pdf.setFillColor(231,242,235);
-    pdf.roundedRect(x,32,sideW-3,22,1.5,1.5,"F");
+    pdf.roundedRect(x,32,sideW-3,28,1.5,1.5,"F");
 
     pdf.setFont("helvetica","bold");
     pdf.setFontSize(9);
     pdf.setTextColor(24,78,52);
     pdf.text("PERIMETROA",x+3,39);
     pdf.text("AZALERA",x+3,48);
+    pdf.text("AZALERA",x+3,57);
 
     pdf.setFont("helvetica","bold");
     pdf.setFontSize(10.5);
     pdf.setTextColor(20,20,20);
     pdf.text(fmt(stats.perimeterKm*1000,2)+" m",x+sideW-6,39,{align:"right"});
     pdf.text(fmt(stats.area/10000,4)+" ha",x+sideW-6,48,{align:"right"});
+    pdf.text(fmt(stats.area,2)+" m²",x+sideW-6,57,{align:"right"});
 
-    let y=62;
+    let y=68;
 
        // Waypoint laburpena / resumen — solo si hay waypoints
     const summaryWaypoints=Array.isArray(waypoints)?waypoints:[];
@@ -6708,7 +6712,7 @@ function calculate(rings){
   const res = calculate(rings);
       let badge=document.getElementById("geomBadge");
   if(!badge){ badge=document.createElement("div"); badge.id="geomBadge"; badge.style.cssText="position:absolute;right:8px;bottom:22px;z-index:1000;background:rgba(255,255,255,.92);border-radius:8px;padding:5px 10px;box-shadow:0 1px 5px rgba(0,0,0,.25);font:800 12px system-ui;color:#176b43;pointer-events:none"; map.getContainer().appendChild(badge); }
-  badge.innerHTML="📐 Azalera: "+fmt(res.area/10000,2)+" ha · Perimetroa: "+fmt(res.perimeterKm*1000,0)+" m";
+  badge.innerHTML="📐 Azalera: "+fmt(res.area/10000,2)+" ha · "+fmt(res.area,0)+" m² · Perimetroa: "+fmt(res.perimeterKm*1000,0)+" m";
   badge.style.display="block";
   $("pm").textContent=fmt(res.perimeterKm*1000,2)+" m";
   $("pkm").textContent=fmt(res.perimeterKm,3)+" km";
