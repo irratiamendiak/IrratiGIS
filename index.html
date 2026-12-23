@@ -5200,7 +5200,7 @@ function refreshWaypoints(){
       `⛰️ Altuera: ${ele}<br>`+
       `<button type="button" onclick="window.__deleteWaypoint(${i})">Ezabatu</button>`;
     m.bindPopup(popupHtml("…"));
-    m.on("popupopen",async()=>m.setPopupContent(popupHtml(wpEleText(await wpElevation(w.lat,w.lon)))));
+    m.on("popupopen",async()=>m.setPopupContent(popupHtml(wpEleText(Number.isFinite(w.ele)?w.ele:await wpElevation(w.lat,w.lon)))));
     m.addTo(waypointLayer);
   });
   $("waypointCount").textContent=String(waypoints.length);
@@ -5365,7 +5365,7 @@ $("addWaypoint").addEventListener("click",()=>{
 
 
 
-$("exportWaypoints").addEventListener("click",()=>{
+$("exportWaypoints").addEventListener("click",async()=>{
   if(!Array.isArray(waypoints) || !waypoints.length){
     $("message").textContent="Ez dago esportatzeko waypoint-ik.";
     return;
@@ -5379,9 +5379,16 @@ $("exportWaypoints").addEventListener("click",()=>{
       .replace(/"/g,"&quot;")
       .replace(/'/g,"&apos;");
 
+    $("message").textContent="Altuerak eskuratzen…";
+    await Promise.all(waypoints.map(async w=>{
+      if(Number.isFinite(w.ele)) return;
+      const z=await wpElevation(w.lat,w.lon);
+      if(z!==null) w.ele=z;
+    }));
     const pts=waypoints
       .filter(w=>Number.isFinite(w.lat)&&Number.isFinite(w.lon))
       .map((w,i)=>`  <wpt lat="${w.lat.toFixed(8)}" lon="${w.lon.toFixed(8)}">
+    ${Number.isFinite(w.ele)?`<ele>${w.ele.toFixed(1)}</ele>`:""}
     <name>${xmlEscape(w.name||("WP "+(i+1)))}</name>
     <sym>${xmlEscape(w.icon||"Waypoint")}</sym>
   </wpt>`)
@@ -5637,6 +5644,37 @@ map.on("click",async e=>{
 
 updateEskuzkoaTrack();
 
+
+/* ===== Waypoint-ak eta marraztutako track-a gailuan gorde ===== */
+const WORK_KEY="irratigis.work.v1";
+setTimeout(()=>{
+  try{
+    const d=JSON.parse(localStorage.getItem(WORK_KEY)||"null");
+    if(d){
+      waypoints=(d.waypoints||[]).filter(w=>validLatLon(w.lat,w.lon));
+      manualTrackPoints=(d.track||[]).filter(p=>validLatLon(p[0],p[1])).map(p=>L.latLng(p[0],p[1]));
+      manualTrackClosed=!!d.closed&&manualTrackPoints.length>=3;
+      refreshWaypoints();
+      updateEskuzkoaTrack();
+      if(manualTrackClosed&&window.recalcFromRings) window.recalcFromRings(currentRings);
+    }
+  }catch(err){ console.warn("Lana berreskuratu:",err); }
+  // Berreskuratu ondoren bakarrik hasi gordetzen
+  const saveWork=()=>{
+    try{
+      localStorage.setItem(WORK_KEY,JSON.stringify({
+        waypoints,
+        track:manualTrackPoints.map(p=>[p.lat,p.lng]),
+        closed:manualTrackClosed
+      }));
+    }catch(err){ console.warn("Lana gorde:",err); }
+  };
+  const later=()=>setTimeout(saveWork,0);
+  document.addEventListener("click",later,true);
+  $("file").addEventListener("change",()=>setTimeout(saveWork,500));
+  window.addEventListener("pagehide",saveWork);
+  document.addEventListener("visibilitychange",saveWork);
+},0);
 
 /* Koordenatu bihurgailua */
 for(let z=1;z<=60;z++){
@@ -6704,6 +6742,29 @@ function parseXml(text){
   return xml;
 }
 
+function importGpxWaypoints(xml){
+  let added=0;
+  const bounds=[];
+  [...xml.getElementsByTagNameNS("*","wpt")].forEach(node=>{
+    const lat=parseFloat(node.getAttribute("lat")), lon=parseFloat(node.getAttribute("lon"));
+    if(!validLatLon(lat,lon)) return;
+    const txt=tag=>node.getElementsByTagNameNS("*",tag)[0]?.textContent.trim()||"";
+    const name=txt("name")||("WP "+(waypoints.length+1));
+    bounds.push([lat,lon]);
+    if(waypoints.some(w=>w.name===name&&Math.abs(w.lat-lat)<1e-6&&Math.abs(w.lon-lon)<1e-6)) return;
+    const sym=txt("sym"), ele=parseFloat(txt("ele"));
+    const w={lat,lon,name,icon:waypointIcons.some(it=>it.icon===sym)?sym:"●",origin:"file"};
+    if(Number.isFinite(ele)) w.ele=ele;
+    waypoints.push(w);
+    added++;
+  });
+  if(bounds.length){
+    refreshWaypoints();
+    map.fitBounds(L.latLngBounds(bounds).pad(.2),{maxZoom:16});
+  }
+  return added;
+}
+
 function parseGpx(xml){
   let nodes=[...xml.getElementsByTagNameNS("*","trkpt")], type="GPX track-a";
   if(!nodes.length){nodes=[...xml.getElementsByTagNameNS("*","rtept")];type="GPX ibilbidea";}
@@ -6836,6 +6897,15 @@ $("file").addEventListener("change",async e=>{
     const root=(xml.documentElement.localName||"").toLowerCase();
     let data;
 
+    if(ext==="gpx"||root==="gpx"){
+      const n=importGpxWaypoints(xml);
+      const hasLine=xml.getElementsByTagNameNS("*","trkpt").length||xml.getElementsByTagNameNS("*","rtept").length;
+      if(!hasLine && xml.getElementsByTagNameNS("*","wpt").length){
+        $("message").textContent=n+" waypoint inportatu dira.";
+        e.target.value="";
+        return;
+      }
+    }
     if(ext==="gpx"||root==="gpx") data=parseGpx(xml);
     else if(ext==="kml"||root==="kml") data=parseKml(xml);
     else throw new Error("Formatu ezezaguna. Erabili .gpx edo .kml.");
