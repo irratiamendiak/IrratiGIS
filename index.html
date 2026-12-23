@@ -5193,12 +5193,14 @@ function refreshWaypoints(){
       opacity:.95
     });
     const [ux,uy]=proj4(geoDef,utmDef(30,"N","ETRS89"),[w.lon,w.lat]);
-    m.bindPopup(
+    const popupHtml=ele=>
       `<strong>${escapeHtml(iconSymbol)} ${escapeHtml(w.name||("WP "+(i+1)))}</strong><br>`+
       `${w.lat.toFixed(7)}, ${w.lon.toFixed(7)}<br>`+
       `UTM 30N: X ${ux.toFixed(0)} · Y ${uy.toFixed(0)}<br>`+
-      `<button type="button" onclick="window.__deleteWaypoint(${i})">Ezabatu</button>`
-    );
+      `⛰️ Altuera: ${ele}<br>`+
+      `<button type="button" onclick="window.__deleteWaypoint(${i})">Ezabatu</button>`;
+    m.bindPopup(popupHtml("…"));
+    m.on("popupopen",async()=>m.setPopupContent(popupHtml(wpEleText(await wpElevation(w.lat,w.lon)))));
     m.addTo(waypointLayer);
   });
   $("waypointCount").textContent=String(waypoints.length);
@@ -5229,6 +5231,25 @@ const waypointIcons=[
   {icon:"✚",name:"Laguntza"}
 ];
 
+// Puntu baten altuera (IGN / IDEE), 📏 tresnaren zerbitzu bera
+const wpEleCache=new Map();
+async function wpElevation(lat,lon){
+  const key=lat.toFixed(6)+","+lon.toFixed(6);
+  if(wpEleCache.has(key)) return wpEleCache.get(key);
+  try{
+    const r=await fetch("https://api-processes.idee.es/processes/getElevation/execution",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({inputs:{crs:4326,formato:"wkt",geom:`MULTIPOINT(${lon} ${lat}, ${lon} ${lat})`,withCoord:true,outputFormat:"array"}})
+    });
+    const j=await r.json();
+    const z=Number(j?.values?.[0]?.[2]??NaN);
+    if(!Number.isFinite(z)||z<-500) return null;
+    wpEleCache.set(key,z);
+    return z;
+  }catch(err){ console.warn("Waypoint altuera:",err); return null; }
+}
+const wpEleText=z=>z===null?"ez dago eskuragarri":Math.round(z)+" m";
+
 function askWaypointData(defaultName,defaultLat,defaultLon){
   return new Promise(resolve=>{
     const back=document.createElement("div");
@@ -5252,6 +5273,7 @@ function askWaypointData(defaultName,defaultLat,defaultLon){
           <input type="number" step="0.01" class="wp-y">
         </label>
       </div>
+      <div style="margin-top:8px;font-size:13px">⛰️ Altuera: <strong class="wp-ele">…</strong></div>
       <div class="wp-icons"></div>
       <div class="wp-dialog-actions">
         <button type="button" class="wp-cancel">Utzi</button>
@@ -5291,9 +5313,21 @@ function askWaypointData(defaultName,defaultLat,defaultLon){
       q(".wp-lat").value=la.toFixed(7);
       q(".wp-lon").value=lo.toFixed(7);
     };
-    q(".wp-lat").oninput=q(".wp-lon").oninput=toUtm;
-    q(".wp-x").oninput=q(".wp-y").oninput=toGeo;
+    let eleTimer=null, eleSeq=0;
+    const showEle=()=>{
+      clearTimeout(eleTimer);
+      const seq=++eleSeq;
+      q(".wp-ele").textContent="…";
+      eleTimer=setTimeout(async()=>{
+        const la=parseFloat(q(".wp-lat").value), lo=parseFloat(q(".wp-lon").value);
+        const z=validLatLon(la,lo)?await wpElevation(la,lo):null;
+        if(seq===eleSeq) q(".wp-ele").textContent=wpEleText(z);
+      },400);
+    };
+    q(".wp-lat").oninput=q(".wp-lon").oninput=()=>{toUtm();showEle();};
+    q(".wp-x").oninput=q(".wp-y").oninput=()=>{toGeo();showEle();};
     toUtm();
+    showEle();
 
     const finish=v=>{back.remove();resolve(v)};
     dlg.querySelector(".wp-cancel").onclick=()=>finish(null);
